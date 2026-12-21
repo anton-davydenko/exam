@@ -308,7 +308,7 @@ const DEMO = !API_URL || /[?&]demo\b/.test(location.search);
 async function api(payload) {
   if (DEMO) return demoApi(payload);
   let r;
-  try { r = await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload) }); }
+  try { r = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ ...payload, deferSalon: true }) }); }
   catch (_) { throw new Error('Нет связи. Проверьте интернет и попробуйте ещё раз.'); }
   const j = await r.json().catch(() => ({ ok: false, error: 'Сервер ответил странно. Попробуйте ещё раз.' }));
   if (j.auth === false) { logout(); throw new Error('Вход истёк — войдите заново'); }
@@ -354,8 +354,6 @@ function freshEntry(date) {
 }
 function applyData(j) {
   S.settings = j.settings; S.month = j.month; S.rows = j.rows || []; S.months = j.months || [];
-  S.salonDays = S.master === 'Анна' && j.settings?.kind === 'owner' ? j.salonDays : null;
-  S.salonMonthlyProfit = S.master === 'Анна' && j.settings?.kind === 'owner' ? j.salonMonthlyProfit : null;
   if (j.sheetUrl) S.sheetUrl = j.sheetUrl;
   S.loadedAt = Date.now();
   if (j.today) S.today = j.today;
@@ -571,14 +569,35 @@ function renderList() {
 }
 
 // ---------- итоги
+let salonReport = null;
+let salonPending = null;
+function salonKey() { return S.token + '|' + S.month; }
+async function refreshSalon(force = false) {
+  if (DEMO || S.tab !== 'sum' || S.master !== 'Анна' || S.settings?.kind !== 'owner' || !S.month) return;
+  const key = salonKey();
+  if (salonPending === key || (!force && salonReport?.key === key && Date.now() - salonReport.checkedAt < 15000)) return;
+  salonPending = key;
+  const previous = salonReport?.key === key ? salonReport : null;
+  try {
+    const result = await api({ action: 'salon', token: S.token, month: S.month });
+    if (salonKey() === key) salonReport = { key, checkedAt: Date.now(), days: result.salonDays, profit: result.salonMonthlyProfit };
+  } catch (_) {
+    if (salonKey() === key) salonReport = { ...previous, key, checkedAt: Date.now() };
+  } finally {
+    if (salonPending === key) salonPending = null;
+    if (S.tab === 'sum' && salonKey() === key) render();
+  }
+}
 function renderSum() {
   if (!S.rows) return h('div', { class: 'loading' }, 'Загружаю…');
   const R = S.rows, sum = k => R.reduce((a, r) => a + (Number(r[k]) || 0), 0);
   const earn = sum('earn'), n = R.length, mins = sum('min'), up = sum('up');
   const isCur = S.month === S.today.slice(0, 7);
-  const showSalon = S.master === 'Анна' && S.settings?.kind === 'owner' && S.salonDays != null;
-  const salonToday = showSalon && isCur ? S.salonDays[S.today]?.net ?? 0 : null;
-  const salonMonth = Number.isFinite(S.salonMonthlyProfit) ? rub(S.salonMonthlyProfit) : '—';
+  const showSalon = !DEMO && S.master === 'Анна' && S.settings?.kind === 'owner';
+  if (showSalon) refreshSalon();
+  const report = showSalon && salonReport?.key === salonKey() ? salonReport : null;
+  const salonToday = report?.days && isCur ? report.days[S.today]?.net ?? 0 : null;
+  const salonMonth = Number.isFinite(report?.profit) ? rub(report.profit) : '—';
   const todayEarn = R.filter(r => r.date === S.today).reduce((a, r) => a + r.earn, 0);
   const [y, m] = S.month.split('-').map(Number), dim = new Date(y, m, 0).getDate();
   const perDay = Array.from({ length: dim }, (_, i) => R.filter(r => Number(r.date.slice(8)) === i + 1).reduce((a, r) => a + r.earn, 0));
@@ -617,7 +636,7 @@ function renderSum() {
       }))) : null);
 }
 const syncNote = () => h('div', { class: 'synced' }, 'Данные из вашей таблицы · обновлено в ' + new Date(S.loadedAt || Date.now()).toTimeString().slice(0, 5) + ' · ',
-  h('button', { class: 'del', onclick: async (e) => { e.target.textContent = 'обновляю…'; await refresh(true); render(); } }, 'обновить'));
+  h('button', { class: 'del', onclick: async (e) => { e.target.textContent = 'обновляю…'; await refresh(true); await refreshSalon(true); render(); } }, 'обновить'));
 const tile = (b, s) => h('div', { class: 'tile' }, h('b', null, b), h('span', null, s));
 function plural(n, a, b, c) { n = Math.abs(n) % 100; const k = n % 10; return n > 10 && n < 20 ? c : k > 1 && k < 5 ? b : k === 1 ? a : c; }
 
