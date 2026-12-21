@@ -181,6 +181,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 }
 .tile { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px; display: grid; gap: 4px; }
 .tile b { font-family: var(--f-mono); font-size: 22px; }
+.salon-tiles .tile .tile-status { color: var(--muted); font: inherit; font-size: 15px; }
 .tile span { font-size: 13px; color: var(--muted); }
 .chart { display: grid; gap: 10px; }
 .bars { display: flex; align-items: stretch; gap: 2px; height: 160px; padding-top: 6px; }
@@ -590,7 +591,7 @@ async function refreshSalon(force = false) {
     const result = await api({ action: 'salon', token: S.token, month: S.month });
     if (salonKey() === key) salonReport = { key, checkedAt: Date.now(), days: result.salonDays, profit: result.salonMonthlyProfit };
   } catch (_) {
-    if (salonKey() === key) salonReport = { ...previous, key, checkedAt: Date.now() };
+    if (salonKey() === key) salonReport = { ...previous, key, checkedAt: Date.now(), failed: true };
   } finally {
     if (salonPending === key) salonPending = null;
     if (S.tab === 'sum' && salonKey() === key) render();
@@ -604,8 +605,11 @@ function renderSum() {
   const showSalon = !DEMO && S.master === 'Анна' && S.settings?.kind === 'owner';
   if (showSalon) refreshSalon();
   const report = showSalon && salonReport?.key === salonKey() ? salonReport : null;
-  const salonToday = report?.days && isCur ? report.days[S.today]?.net ?? 0 : null;
-  const salonMonth = Number.isFinite(report?.profit) ? rub(report.profit) : '—';
+  const salonToday = report?.days ? report.days[S.today]?.net ?? 0 : null;
+  const salonStatus = salonPending === salonKey() ? 'Загружаю...' : report?.failed ? 'Не загрузилось' : 'Нет данных';
+  const salonValue = amount => Number.isFinite(amount)
+    ? rub(amount)
+    : h('span', { class: 'tile-status', role: 'status' }, salonStatus);
   const todayEarn = R.filter(r => r.date === S.today).reduce((a, r) => a + r.earn, 0);
   const [y, m] = S.month.split('-').map(Number), dim = new Date(y, m, 0).getDate();
   const perDay = Array.from({ length: dim }, (_, i) => R.filter(r => Number(r.date.slice(8)) === i + 1).reduce((a, r) => a + r.earn, 0));
@@ -622,8 +626,8 @@ function renderSum() {
       isCur || showSalon ? tile(isCur ? rub(todayEarn) : '—', 'заработано сегодня') : null,
       tile(int(mins), 'минут работы'),
       tile(rub(n ? earn / n : 0), 'в среднем за процедуру'),
-      showSalon ? tile(salonToday === null ? '—' : rub(salonToday), 'Заработок салона сегодня (чистый)') : null,
-      showSalon ? tile(salonMonth, 'Заработок салона за месяц без Анны') : null,
+      showSalon ? tile(isCur ? salonValue(salonToday) : '—', 'Заработок салона сегодня (чистый)') : null,
+      showSalon ? tile(salonValue(report?.profit), 'Заработок салона за месяц без Анны') : null,
       up ? tile(rub(up), 'доппродажи') : null),
     h('section', { class: 'card chart' }, h('div', { class: 'label' }, 'Заработок по дням'),
       h('div', { class: 'bars' }, perDay.map((v, i) => {
