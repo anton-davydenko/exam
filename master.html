@@ -171,6 +171,14 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .big .num { font-family: var(--f-display); font-size: clamp(38px, 10vw, 58px); font-weight: 800; line-height: 1; letter-spacing: -0.03em; }
 .big .sub { opacity: .85; font-size: 14.5px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.tiles.salon-tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 760px) {
+  .tiles.salon-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .salon-tiles .tile:nth-child(3), .salon-tiles .tile:nth-child(6) { grid-column: 1 / -1; }
+  .salon-tiles .tile { min-width: 0; padding: 12px; }
+  .salon-tiles .tile b { font-size: clamp(16px, 4.5vw, 22px); overflow-wrap: anywhere; }
+  .salon-tiles .tile span { line-height: 1.3; }
+}
 .tile { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px; display: grid; gap: 4px; }
 .tile b { font-family: var(--f-mono); font-size: 22px; }
 .tile span { font-size: 13px; color: var(--muted); }
@@ -327,6 +335,7 @@ function freshEntry(date) {
 }
 function applyData(j) {
   S.settings = j.settings; S.month = j.month; S.rows = j.rows || []; S.months = j.months || [];
+  S.salonDays = S.master === 'Анна' && j.settings?.kind === 'owner' ? j.salonDays : null;
   if (j.sheetUrl) S.sheetUrl = j.sheetUrl;
   S.loadedAt = Date.now();
   if (j.today) S.today = j.today;
@@ -543,6 +552,9 @@ function renderSum() {
   const R = S.rows, sum = k => R.reduce((a, r) => a + (Number(r[k]) || 0), 0);
   const earn = sum('earn'), n = R.length, mins = sum('min'), up = sum('up');
   const isCur = S.month === S.today.slice(0, 7);
+  const showSalon = S.master === 'Анна' && S.settings?.kind === 'owner' && S.salonDays != null;
+  const salonToday = showSalon && isCur ? S.salonDays[S.today]?.net ?? 0 : null;
+  const salonMonth = showSalon ? Object.values(S.salonDays).reduce((total, day) => total + day.net, 0) : null;
   const todayEarn = R.filter(r => r.date === S.today).reduce((a, r) => a + r.earn, 0);
   const [y, m] = S.month.split('-').map(Number), dim = new Date(y, m, 0).getDate();
   const perDay = Array.from({ length: dim }, (_, i) => R.filter(r => Number(r.date.slice(8)) === i + 1).reduce((a, r) => a + r.earn, 0));
@@ -555,10 +567,12 @@ function renderSum() {
     h('section', { class: 'card big' }, h('div', { class: 'label' }, 'Заработано за ' + MONTHS[m - 1]),
       h('div', { class: 'num' }, rub(earn)),
       h('div', { class: 'sub' }, n ? (n + ' ' + plural(n, 'процедура', 'процедуры', 'процедур') + ' · ' + workDays + ' ' + plural(workDays, 'рабочий день', 'рабочих дня', 'рабочих дней')) : 'Записей пока нет')),
-    h('div', { class: 'tiles' },
-      isCur ? tile(rub(todayEarn), 'заработано сегодня') : null,
+    h('div', { class: showSalon ? 'tiles salon-tiles' : 'tiles' },
+      isCur || showSalon ? tile(isCur ? rub(todayEarn) : '—', 'заработано сегодня') : null,
       tile(int(mins), 'минут работы'),
       tile(rub(n ? earn / n : 0), 'в среднем за процедуру'),
+      showSalon ? tile(salonToday === null ? '—' : rub(salonToday), 'Заработок салона сегодня (чистый)') : null,
+      showSalon ? tile(rub(salonMonth), 'Заработок салона за месяц') : null,
       up ? tile(rub(up), 'доппродажи') : null),
     h('section', { class: 'card chart' }, h('div', { class: 'label' }, 'Заработок по дням'),
       h('div', { class: 'bars' }, perDay.map((v, i) => {
