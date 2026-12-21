@@ -352,11 +352,19 @@ const S = { master: null, token: null, settings: null, month: null, today: iso(n
 function freshEntry(date) {
   return { date: date || S.today, min: '', ndl: 0, ans: 0, park: '', up: '', dr: false, act: false, rep: false, rev: false, mine: false };
 }
-function applyData(j) {
-  S.settings = j.settings; S.month = j.month; S.rows = j.rows || []; S.months = j.months || [];
+function applyForm(j) {
+  S.settings = j.settings;
   if (j.sheetUrl) S.sheetUrl = j.sheetUrl;
-  S.loadedAt = Date.now();
   if (j.today) S.today = j.today;
+  S.formLoadedAt = Date.now();
+}
+function applyData(j) {
+  applyForm(j);
+  S.month = j.month;
+  S.rows = Array.isArray(j.rows) ? j.rows : null;
+  S.months = j.months || [];
+  S.loadedAt = S.rows ? Date.now() : null;
+  S.recordsError = false;
 }
 function logout() { store.del('electra-master'); Object.assign(S, { master: null, token: null, settings: null, rows: [], pick: null, note: null, noteHidden: false }); render(); }
 
@@ -375,7 +383,7 @@ function render() {
     updateAnniversary();
     return v.replaceChildren(S.pick ? renderPin() : renderPick());
   }
-  if (!S.settings) return v.replaceChildren(h('div', { class: 'loading' }, 'Загружаю ваши записи…'));
+  if (!S.settings) return v.replaceChildren(h('div', { class: 'loading' }, 'Открываю форму записи…'));
   const tabs = h('nav', { class: 'tabs', role: 'tablist' },
     [['add', 'Запись'], ['list', 'Мои записи'], ['sum', 'Итоги']].map(([k, t]) =>
       h('button', { 'aria-pressed': String(S.tab === k), onclick: () => { S.tab = k; S.confirmDel = null; render(); window.scrollTo({ top: 0 }); if (k !== 'add') refresh(); } }, t)));
@@ -401,7 +409,7 @@ function renderPin() {
     if (!inp.value.trim()) return inp.focus();
     btn.disabled = true; btn.textContent = 'Вхожу…'; err.hidden = true;
     try {
-      const j = await api({ action: 'login', master: S.pick, pin: inp.value.trim() });
+      const j = await api({ action: 'login', master: S.pick, pin: inp.value.trim(), entryOnly: true });
       S.master = j.master; S.token = j.token; applyData(j); S.entry = freshEntry(); S.tab = 'add';
       store.set('electra-master', { master: S.master, token: S.token });
       render();
@@ -530,9 +538,9 @@ function monthNav(onChange) {
     h('button', { class: 'nav', 'aria-label': 'Следующий месяц', disabled: S.month >= last, onclick: () => onChange(shiftMon(S.month, 1)) }, '›'));
 }
 async function loadMonth(m) {
-  S.month = m; S.rows = null; render();
+  S.month = m; S.rows = null; S.loadedAt = null; S.recordsError = false; render();
   try { applyData(await api({ action: 'data', token: S.token, master: S.master, month: m })); }
-  catch (err) { toast(err.message, true); S.rows = []; }
+  catch (err) { toast(err.message, true); S.recordsError = true; }
   render();
 }
 function describe(r) {
@@ -544,7 +552,7 @@ function describe(r) {
   return p.join(' · ');
 }
 function renderList() {
-  if (!S.rows) return h('div', { class: 'loading' }, 'Загружаю…');
+  if (!S.rows) return historyLoading();
   const byDay = {};
   S.rows.forEach(r => (byDay[r.date] = byDay[r.date] || []).push(r));
   const days = Object.keys(byDay).sort().reverse();
@@ -589,7 +597,7 @@ async function refreshSalon(force = false) {
   }
 }
 function renderSum() {
-  if (!S.rows) return h('div', { class: 'loading' }, 'Загружаю…');
+  if (!S.rows) return historyLoading();
   const R = S.rows, sum = k => R.reduce((a, r) => a + (Number(r[k]) || 0), 0);
   const earn = sum('earn'), n = R.length, mins = sum('min'), up = sum('up');
   const isCur = S.month === S.today.slice(0, 7);
@@ -644,15 +652,42 @@ const sheetIcon = () => h('span', { class: 'si', html: '<svg width="16" height="
 // Сайт ничего не хранит у себя: данные каждый раз читаются из таблицы мастера.
 // Поэтому записи, внесённые прямо в таблицу, тоже видны здесь — после обновления.
 let refreshing = false;
+let refreshingForm = false;
+function historyLoading() {
+  return S.recordsError
+    ? h('div', { class: 'card empty' }, 'Не удалось загрузить записи. ', h('button', { type: 'button', class: 'del', onclick: () => refresh(true) }, 'Повторить'))
+    : h('div', { class: 'loading' }, 'Загружаю записи…');
+}
 async function refresh(force) {
-  if (!S.master || !S.token || refreshing || S.busy) return;
+  if (S.tab === 'add' || !S.master || !S.token || refreshing || S.busy) return;
   if (!force && S.loadedAt && Date.now() - S.loadedAt < 15000) return;
   refreshing = true;
-  try { applyData(await api({ action: 'data', token: S.token, master: S.master, month: S.month })); if (S.tab !== 'add') render(); }
-  catch (_) {} finally { refreshing = false; }
+  const { token, master, month } = S;
+  if (S.recordsError) { S.recordsError = false; render(); }
+  try {
+    const data = await api({ action: 'data', token, master, month });
+    if (S.token === token && S.month === month) applyData(data);
+  } catch (_) {
+    if (S.token === token && S.month === month && !S.rows) S.recordsError = true;
+  } finally {
+    refreshing = false;
+    if (S.tab !== 'add' && S.token === token && S.month === month) render();
+  }
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(true); });
-window.addEventListener('focus', () => refresh());
+async function refreshActive() {
+  if (S.tab !== 'add') return refresh();
+  if (!S.settings || !S.token || S.busy || refreshingForm || Date.now() - S.formLoadedAt < 60000) return;
+  refreshingForm = true;
+  const token = S.token;
+  try {
+    const data = await api({ action: 'entry', token });
+    if (S.token !== token || S.tab !== 'add' || S.busy) return;
+    applyForm(data);
+    render();
+  } catch (_) {} finally { refreshingForm = false; }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshActive(); });
+window.addEventListener('focus', refreshActive);
 
 // ---------- пасхалка только для Анны: новое случайное сообщение при каждом открытии страницы
 const ANNA_NOTES = ["Доброе утро, солнышко! Пусть сегодня каждая клиентка уходит от тебя счастливой.", "Ты делаешь мир красивее — в прямом смысле, каждый день.", "Твои руки творят чудеса, а твоя улыбка — ещё большие.", "Я горжусь тобой больше, чем умею сказать словами.", "Ты построила целый салон. Ты вообще понимаешь, какая ты сильная?", "Сделай сегодня паузу на кофе — ты её заслужила.", "С тобой даже понедельник кажется пятницей.", "Ты самый лучший врач, самый лучший электролог и самый лучший человек.", "Помни: ты не обязана успевать всё. Ты и так делаешь невероятно много.", "Твой смех — моя любимая музыка.", "Каждая твоя ученица уносит с собой кусочек твоего таланта.", "Ты красивая. Просто напоминаю, вдруг забыла.", "Сегодня отличный день, чтобы гордиться собой.", "Ты моё самое большое везение.", "Девять лет опыта — и всё та же искорка в глазах. Как ты это делаешь?", "Если устанешь — я рядом. Всегда.", "Ты умеешь превращать обычный день в праздник.", "Каждая твоя процедура — маленькое произведение искусства.", "Я до сих пор улыбаюсь, когда вспоминаю, как мы познакомились.", "Ты вдохновляешь всех вокруг, даже если сама этого не замечаешь.", "Не забудь поесть нормально, а не только перекусить на бегу!", "Ты — лучшее, что со мной случилось.", "Твоя забота о клиентках видна в каждой мелочи.", "Ты делаешь сложные вещи так легко, будто это магия.", "Знаешь, что самое красивое в салоне? Его хозяйка.", "Пусть сегодня все процедуры пройдут идеально, а вечер будет уютным.", "Ты сильнее любых трудностей. Проверено.", "Мне повезло просыпаться рядом с тобой.", "Ты умница. Не потому что так надо говорить, а потому что это правда.", "Каждая запись в этой таблице — это чья-то радость благодаря тебе.", "Ты заслуживаешь отпуск у моря. Давай запланируем?", "Твоё упорство меня восхищает.", "Ты превращаешь мечты в реальность — свои и чужие.", "Пусть сегодня тебе встречаются только приятные люди.", "Ты светишься, когда говоришь о своей работе. Это прекрасно.", "Ты мой самый любимый человек на свете.", "Обними себя за меня, пока я не рядом.", "Ты учишь других не только профессии, но и любви к делу.", "Ты справишься. Ты всегда справляешься.", "Твоя доброта — твоя суперсила.", "Сегодня ты ещё красивее, чем вчера. Как так?", "Твои клиентки счастливчики. Но я — больший.", "Ты создала то, чем можно гордиться всю жизнь.", "Помни про воду и про отдых между процедурами.", "С тобой хочется быть лучше.", "Ты умеешь слушать так, что людям становится легче.", "Каждый день с тобой — подарок.", "Ты нежная и сильная одновременно. Это редкость.", "Пусть сегодня кофе будет идеальным, а клиенты — пунктуальными.", "Ты мой дом.", "Ты потрясающе выглядишь в белом халате. И без него тоже.", "Твой профессионализм видно с первой минуты.", "Улыбнись — ты прекрасна, когда улыбаешься.", "Я верю в тебя на все сто. Нет, на все двести.", "Ты так много отдаёшь людям. Возьми сегодня что-то и для себя.", "Даже самые сложные дни заканчиваются. А я остаюсь.", "Ты — мой любимый повод вернуться домой пораньше.", "Твоя энергия заряжает весь салон.", "Ты делаешь людей увереннее в себе. Это бесценно.", "Мне нравится, как ты хмуришься, когда сосредоточена.", "Ты достойна всего самого лучшего. И даже больше.", "Пусть сегодняшний день будет лёгким, как облако.", "Ты — моя гордость и моя радость.", "Твой салон — это ты: красивый, тёплый и уютный.", "Каждая твоя победа — и моя тоже.", "Ты так здорово объясняешь, что даже я почти понял электроэпиляцию.", "Помни, что ты не одна. Мы команда.", "Сегодня ты заработаешь много — и улыбок тоже.", "Твоя красота — это не только внешность, но и сердце.", "Я скучаю по тебе, даже когда ты в соседней комнате.", "Ты умеешь видеть красоту в каждом человеке.", "Пусть сегодня всё получается с первого раза.", "Ты — моя любимая история.", "Сделай глубокий вдох. Ты всё делаешь правильно.", "Твоё «доброе утро» — лучшее начало дня.", "Ты строишь что-то большое, и это видно.", "Мне нравится в тебе всё. Даже то, что ты считаешь недостатками.", "Пусть вечером тебя ждёт что-то вкусное. Может, я приготовлю?", "Ты умеешь заботиться так, как никто другой.", "Каждый день я влюбляюсь в тебя заново.", "Ты — тот человек, на которого хочется равняться.", "Сегодня твой день. Как и любой другой.", "Твои ученицы будут вспоминать тебя с благодарностью всю жизнь.", "Ты делаешь мою жизнь ярче.", "Даже если день не задался — ты всё равно лучшая.", "Ты храбрая: открыть своё дело — это смело.", "Пусть удача сегодня ходит за тобой по пятам.", "Ты пахнешь счастьем.", "Ты моё вдохновение.", "Ты так красиво умеешь мечтать. Давай мечтать вместе.", "Пусть сегодня не будет ни одной сорванной записи.", "Ты — моё самое тёплое «навсегда».", "Спасибо, что ты есть.", "Ты делаешь то, что любишь, и любишь то, что делаешь. Это видно.", "Твоя улыбка способна починить любой день.", "Сегодня ты заслуживаешь цветы. Намёк понят.", "Ты — моя самая большая удача и моя самая большая любовь.", "Все звёзды мира не сравнятся с твоими глазами.", "Знаешь, кто тебя ждёт вечером и очень соскучился? Я.", "Ты — любимая женщина, лучшая подруга и лучший мастер в одном человеке.",
@@ -849,7 +884,7 @@ setInterval(updateAnniversary, 30000);
   const saved = store.get('electra-master');
   if (saved && saved.token && MASTERS.includes(saved.master)) {
     S.master = saved.master; S.token = saved.token; render();
-    try { const j = await api({ action: 'data', token: S.token, master: S.master }); applyData(j); S.entry = freshEntry(); }
+    try { const j = await api({ action: 'entry', token: S.token }); applyData(j); S.entry = freshEntry(); }
     catch (err) { if (S.master) toast(err.message, true); }
   }
   render();
