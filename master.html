@@ -219,6 +219,25 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .demo { background: var(--spark-soft); color: var(--spark); border-radius: 12px; padding: 10px 14px; font-size: 14px; font-weight: 600; }
 .loading { display: grid; place-items: center; padding: 50px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+.anniversary {
+  position: fixed; inset: 0; width: min(420px, calc(100% - 24px)); max-width: none;
+  max-height: calc(100dvh - 28px); margin: auto; padding: 0; overflow: auto;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--line);
+  border-radius: 22px; box-shadow: 0 20px 70px #20121d60;
+}
+.anniversary::backdrop { background: #20121d99; }
+.anniversary-close {
+  position: sticky; top: 8px; z-index: 1; display: grid; place-items: center;
+  width: 48px; height: 48px; margin: 8px 8px -56px auto; padding: 0;
+  border: 1px solid var(--line); border-radius: 50%; background: var(--surface);
+  color: var(--ink); font-size: 30px; line-height: 1; box-shadow: 0 2px 10px #20121d40;
+}
+.anniversary-art { height: clamp(120px, 32dvh, 220px); overflow: hidden; display: grid; align-content: center; background: var(--accent-soft); }
+.anniversary-image { width: 100%; aspect-ratio: 1; background-size: 300% 400%; background-repeat: no-repeat; }
+.anniversary-copy { padding: 20px 22px 24px; }
+.anniversary-copy h2 { font-size: clamp(20px, 5vw, 26px); }
+.anniversary-copy p { margin: 10px 0 0; }
 </style>
 </head>
 <body>
@@ -354,13 +373,17 @@ function render() {
   const v = $('#view');
   $('#who').replaceChildren(...(S.master ? [S.sheetUrl ? h('a', { class: 'ghost-pill sheet-link', href: S.sheetUrl, target: '_blank', rel: 'noopener', 'aria-label': 'Моя таблица' }, sheetIcon(), h('span', { class: 'st' }, 'Моя таблица')) : null, h('span', { class: 'avatar' }, S.master[0]), h('button', { class: 'ghost-pill', onclick: logout }, 'Выйти')].filter(Boolean)
     : [h('a', { class: 'ghost-pill', href: './' }, '← На сайт')]));
-  if (!S.master) return v.replaceChildren(S.pick ? renderPin() : renderPick());
+  if (!S.master) {
+    updateAnniversary();
+    return v.replaceChildren(S.pick ? renderPin() : renderPick());
+  }
   if (!S.settings) return v.replaceChildren(h('div', { class: 'loading' }, 'Загружаю ваши записи…'));
   const tabs = h('nav', { class: 'tabs', role: 'tablist' },
     [['add', 'Запись'], ['list', 'Мои записи'], ['sum', 'Итоги']].map(([k, t]) =>
       h('button', { 'aria-pressed': String(S.tab === k), onclick: () => { S.tab = k; S.confirmDel = null; render(); window.scrollTo({ top: 0 }); if (k !== 'add') refresh(); } }, t)));
   const body = S.tab === 'add' ? renderAdd() : S.tab === 'list' ? renderList() : renderSum();
   v.replaceChildren(h('div', { class: 'wrap' }, DEMO ? h('div', { class: 'demo' }, 'Демо-режим: записи хранятся только в этом браузере и в таблицу не попадают.') : null, annaNote(), tabs, body));
+  updateAnniversary();
 }
 
 function renderPick() {
@@ -730,6 +753,77 @@ function annaNote() {
     h('div', null, h('p', null, S.note), h('b', null, 'Я люблю тебя ❤️')),
     h('button', { class: 'love-x', 'aria-label': 'Скрыть', onclick: () => { S.noteHidden = true; render(); } }, '×'));
 }
+
+
+const ANNIVERSARY_MESSAGES = [
+  "Аня, поздравляю нас! За эти три месяца ты стала человеком, которому я первым хочу рассказывать всё хорошее. И всё смешное тоже.",
+  "Четыре месяца, а от твоего «привет» я всё ещё улыбаюсь в телефон. Люблю тебя. И при встрече собираюсь очень долго обнимать.",
+  "Аня, у нас уже пять месяцев. Хочу купить тебе тюльпаны и забрать тебя на прогулку без маршрута. Куда захочется, туда и пойдём.",
+  "Полгода назад мы познакомились. Сегодня я бы снова подошёл к тебе первым. Разве что волновался бы ещё сильнее.",
+  "С семью месяцами нас! Давай устроим себе утро подлиннее. Кофе, что-нибудь вкусное и никуда не торопиться.",
+  "Восемь месяцев с нашей встречи. Хочу пройтись с тобой вдоль воды, дождаться, пока зажгутся фонари, и по дороге ещё раз сказать, что люблю тебя.",
+  "Аня, нам девять месяцев! Предлагаю отметить клубникой. Последнюю ягоду честно оставлю тебе, даже если она самая красивая.",
+  "Десять месяцев. У меня к тебе простое пожелание на сегодня. Чтобы вечер был тёплым, а я сидел рядом и держал тебя за руку.",
+  "Одиннадцать месяцев назад мы встретились. Как же мне повезло, что теперь любой прохладный вечер можно согреть одним твоим «иди сюда».",
+  "Аня, сегодня ровно год с того дня, как мы познакомились. Как хорошо, что 7 октября мы встретились. Я люблю тебя. Загадаем сегодня что-нибудь вместе?",
+  "Год и месяц. Если на улице холодно, предлагаю забраться под один плед. Кружку бери свою, а меня можно целиком.",
+  "Год и два месяца. Поздравляю нас, Аня! Моё маленькое желание на декабрь — побольше вечеров, когда мы рядом, дома и никуда уже не надо."
+];
+const ANNIVERSARY_DATE = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit'
+});
+const ANNIVERSARY_SEEN = 'electra-anniversary-seen';
+let anniversaryDialog = null;
+let anniversaryShown = '';
+
+function anniversaryForDate(now) {
+  const date = Object.fromEntries(ANNIVERSARY_DATE.formatToParts(now).map(({ type, value }) => [type, Number(value)]));
+  const months = (date.year - 2026) * 12 + date.month - 10;
+  const index = months - 3;
+  return date.day === 7 && index >= 0 && index < ANNIVERSARY_MESSAGES.length ? { months, index } : null;
+}
+
+function anniversaryDuration(months) {
+  const years = Math.floor(months / 12);
+  const rest = months % 12;
+  const monthText = rest + ' ' + plural(rest, 'месяц', 'месяца', 'месяцев');
+  return years ? '1 год' + (rest ? ' и ' + monthText : '') : monthText;
+}
+
+function updateAnniversary() {
+  const event = S.master === 'Анна' && S.settings?.kind === 'owner' && !DEMO
+    ? anniversaryForDate(new Date()) : null;
+  if (!event) {
+    if (anniversaryDialog?.open) anniversaryDialog.close();
+    return;
+  }
+  if (document.visibilityState !== 'visible' || anniversaryShown === event.months || store.get(ANNIVERSARY_SEEN) === event.months) return;
+  if (typeof HTMLDialogElement === 'undefined' || typeof HTMLDialogElement.prototype.showModal !== 'function') return;
+
+  const x = (event.index % 3) * 50;
+  const y = Math.floor(event.index / 3) * (100 / 3);
+  const dialog = h('dialog', { class: 'anniversary', 'aria-labelledby': 'anniversary-title', 'aria-describedby': 'anniversary-message' },
+    h('button', { type: 'button', class: 'anniversary-close', 'aria-label': 'Закрыть поздравление', autofocus: true, onclick: () => dialog.close() }, '×'),
+    h('div', { class: 'anniversary-art', 'aria-hidden': 'true' }, h('div', {
+      class: 'anniversary-image', style: 'background-image:url(./anna-anniversary.webp); background-position:' + x + '% ' + y + '%;'
+    })),
+    h('div', { class: 'anniversary-copy' },
+      h('h2', { id: 'anniversary-title' }, 'Мы знакомы уже ' + anniversaryDuration(event.months) + ' ♥'),
+      h('p', { id: 'anniversary-message' }, ANNIVERSARY_MESSAGES[event.index])));
+  dialog.addEventListener('close', () => {
+    store.set(ANNIVERSARY_SEEN, event.months);
+    dialog.remove();
+    if (anniversaryDialog === dialog) anniversaryDialog = null;
+  }, { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+  anniversaryShown = event.months;
+  anniversaryDialog = dialog;
+}
+
+document.addEventListener('visibilitychange', updateAnniversary);
+window.addEventListener('focus', updateAnniversary);
+setInterval(updateAnniversary, 30000);
 
 // ---------- старт
 (async function boot() {
