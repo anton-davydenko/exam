@@ -838,7 +838,7 @@ function anniversaryForDate(now) {
   const date = Object.fromEntries(ANNIVERSARY_DATE.formatToParts(now).map(({ type, value }) => [type, Number(value)]));
   const months = (date.year - 2026) * 12 + date.month - 10;
   const index = months - 3;
-  return (date.day === 7 || date.day === 8) && index >= 0 && index < ANNIVERSARY_MESSAGES.length ? { months, index } : null;
+  return (date.day === 7 || date.day === 8) && index >= 0 && index < ANNIVERSARY_MESSAGES.length ? { day: date.day, months, index } : null;
 }
 
 function anniversaryDuration(months) {
@@ -852,10 +852,12 @@ function updateAnniversary() {
   const event = S.master === 'Анна' && S.settings?.kind === 'owner' && !DEMO
     ? anniversaryForDate(new Date()) : null;
   if (!event) {
+    if (!S.master) anniversaryShown = '';
     if (anniversaryDialog?.open) anniversaryDialog.close();
     return;
   }
-  if (document.visibilityState !== 'visible' || anniversaryShown === event.months || store.get(ANNIVERSARY_SEEN) === event.months) return;
+  if (document.visibilityState !== 'visible' || anniversaryDialog?.open || anniversaryShown === event.months) return;
+  if (event.day === 8 && store.get(ANNIVERSARY_SEEN) === event.months) return;
   if (typeof HTMLDialogElement === 'undefined' || typeof HTMLDialogElement.prototype.showModal !== 'function') return;
 
   const x = (event.index % 3) * 50;
@@ -881,6 +883,11 @@ function updateAnniversary() {
 
 document.addEventListener('visibilitychange', updateAnniversary);
 window.addEventListener('focus', updateAnniversary);
+window.addEventListener('pageshow', event => {
+  if (!event.persisted) return;
+  anniversaryShown = '';
+  updateAnniversary();
+});
 setInterval(updateAnniversary, 30000);
 
 // ---------- старт
