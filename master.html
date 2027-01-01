@@ -838,7 +838,7 @@ function anniversaryForDate(now) {
   const date = Object.fromEntries(ANNIVERSARY_DATE.formatToParts(now).map(({ type, value }) => [type, Number(value)]));
   const months = (date.year - 2026) * 12 + date.month - 10;
   const index = months - 3;
-  return date.day === 7 && index >= 0 && index < ANNIVERSARY_MESSAGES.length ? { months, index } : null;
+  return (date.day === 7 || date.day === 8) && index >= 0 && index < ANNIVERSARY_MESSAGES.length ? { months, index } : null;
 }
 
 function anniversaryDuration(months) {
@@ -869,12 +869,12 @@ function updateAnniversary() {
       h('h2', { id: 'anniversary-title' }, 'Мы знакомы уже ' + anniversaryDuration(event.months) + ' ♥'),
       h('p', { id: 'anniversary-message' }, ANNIVERSARY_MESSAGES[event.index])));
   dialog.addEventListener('close', () => {
-    store.set(ANNIVERSARY_SEEN, event.months);
     dialog.remove();
     if (anniversaryDialog === dialog) anniversaryDialog = null;
   }, { once: true });
   document.body.append(dialog);
   dialog.showModal();
+  store.set(ANNIVERSARY_SEEN, event.months);
   anniversaryShown = event.months;
   anniversaryDialog = dialog;
 }
